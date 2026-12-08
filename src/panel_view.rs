@@ -186,15 +186,27 @@ fn window_html<T: TimeZone>(
     now: DateTime<Utc>,
     zone: &T,
     settings: &Settings,
+    refreshing: Refreshing,
     lang: Lang,
 ) -> (String, bool) {
     let locale = lang.code();
     if has_reset(window, now) {
         // The old percentage means nothing after a reset: an empty bar until fresh data comes.
+        // Once nothing is asked for (the tries ran out), the data is called outdated instead
+        // of "refreshing" forever.
+        let (class, mark, text) = if refreshing.any() {
+            (
+                " refreshing",
+                REFRESHING_MARK,
+                t!("reset.refreshing", locale = locale),
+            )
+        } else {
+            ("", "—", t!("reset.expired", locale = locale))
+        };
         let html = format!(
-            r#"<div class="win"><div class="row"><span class="label">{}</span><span class="pct refreshing">{REFRESHING_MARK}</span></div><div class="track"></div><div class="reset refreshing">{}</div></div>"#,
+            r#"<div class="win"><div class="row"><span class="label">{}</span><span class="pct{class}">{mark}</span></div><div class="track"></div><div class="reset{class}">{}</div></div>"#,
             escape(&window_name(window.window_minutes, lang)),
-            escape(&t!("reset.refreshing", locale = locale)),
+            escape(&text),
         );
         return (html, false);
     }
@@ -248,7 +260,23 @@ fn credits_text(credits: &Credits, lang: Lang) -> Option<String> {
     Some(t!("credits.line", locale = locale, extra = extra).into())
 }
 
-/// The panel without footer (content only).
+/// What is being asked for right now. A window that reset says "refreshing" only while
+/// something is; otherwise its data is shown as outdated.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Refreshing {
+    /// "Refresh now" is running: the footer button waits.
+    pub manual: bool,
+    /// Fresh data for a window that just reset is being asked for (see `reset_watch`).
+    pub after_reset: bool,
+}
+
+impl Refreshing {
+    fn any(self) -> bool {
+        self.manual || self.after_reset
+    }
+}
+
+/// The panel without footer (content only), as while fresh data is being asked for.
 pub fn panel_view<T: TimeZone>(
     report: &Report,
     now: DateTime<Utc>,
@@ -259,7 +287,19 @@ pub fn panel_view<T: TimeZone>(
         alert: Alert::Off,
         ..Settings::default()
     };
-    panel_view_with(report, now, zone, LoginItem::Hidden, false, &settings, lang)
+    let refreshing = Refreshing {
+        manual: false,
+        after_reset: true,
+    };
+    panel_view_with(
+        report,
+        now,
+        zone,
+        LoginItem::Hidden,
+        refreshing,
+        &settings,
+        lang,
+    )
 }
 
 /// Footer of the limits view; `LoginItem::Hidden` means no footer at all.
@@ -543,7 +583,7 @@ pub fn panel_view_with<T: TimeZone>(
     now: DateTime<Utc>,
     zone: &T,
     login: LoginItem,
-    refreshing: bool,
+    refreshing: Refreshing,
     settings: &Settings,
     lang: Lang,
 ) -> PanelView {
@@ -584,7 +624,7 @@ pub fn panel_view_with<T: TimeZone>(
             height += LIMIT_GAP;
         }
         for window in windows {
-            let (html, alert) = window_html(window, now, zone, settings, lang);
+            let (html, alert) = window_html(window, now, zone, settings, refreshing, lang);
             body.push_str(&html);
             if alert {
                 height += ALERT_HEIGHT;
@@ -611,7 +651,7 @@ pub fn panel_view_with<T: TimeZone>(
         ));
         height += NOTICE_HEIGHT;
     }
-    if let Some(footer) = footer_html(login, refreshing, lang) {
+    if let Some(footer) = footer_html(login, refreshing.manual, lang) {
         body.push_str(&footer);
         height += FOOT_PADDING + BUTTON_HEIGHT * FOOT_BUTTONS;
     }
@@ -721,6 +761,49 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_reset_with_nothing_asked_for_shows_its_data_is_outdated() {
+        let reset = report(
+            vec![codex(
+                Some(window(46.0, 300, -1)),
+                Some(window(27.0, 10080, 100)),
+            )],
+            vec![],
+        );
+        let page = |refreshing, lang| {
+            panel_view_with(
+                &reset,
+                now(),
+                &Utc,
+                LoginItem::Off,
+                refreshing,
+                &Settings::default(),
+                lang,
+            )
+            .html
+        };
+
+        // The tries after the reset ran out: no endless "refreshing".
+        let idle = page(Refreshing::default(), Lang::Es);
+        assert!(
+            idle.contains(r#"<div class="reset">ya se reinició; dato desactualizado</div>"#),
+            "{idle}"
+        );
+        assert!(!idle.contains("actualizando…") && !idle.contains("↻"));
+        // Same row as "refreshing" (a dash in the number's place), so the height holds.
+        assert!(idle.contains(r#"<span class="pct">—</span>"#));
+        assert!(!idle.contains(">46%<") && !idle.contains("width:46%"));
+        assert!(idle.contains(">27%<"), "the week is still current");
+        assert!(page(Refreshing::default(), Lang::En).contains("already reset; data outdated"));
+
+        // "Refresh now" asks again: refreshing while it runs.
+        let manual = Refreshing {
+            manual: true,
+            after_reset: false,
+        };
+        assert!(page(manual, Lang::Es).contains("Se reinició; actualizando…"));
+    }
+
+    #[test]
     fn the_panel_speaks_english() {
         let view = panel_view_with(
             &report(
@@ -733,7 +816,7 @@ mod tests {
             now(),
             &Utc,
             LoginItem::Off,
-            false,
+            Refreshing::default(),
             &Settings::default(),
             Lang::En,
         );
@@ -895,7 +978,7 @@ mod tests {
                 now(),
                 &Utc,
                 login,
-                false,
+                Refreshing::default(),
                 &Settings::default(),
                 Lang::Es,
             )
@@ -953,7 +1036,7 @@ mod tests {
             now(),
             &Utc,
             LoginItem::Off,
-            false,
+            Refreshing::default(),
             &Settings::default(),
             Lang::Es,
         )
@@ -1002,7 +1085,7 @@ mod tests {
             now(),
             &Utc,
             LoginItem::Hidden,
-            false,
+            Refreshing::default(),
             &settings,
             Lang::Es,
         )
@@ -1015,13 +1098,30 @@ mod tests {
         assert!(html.contains(r#"<span class="pct">20%</span>"#));
 
         let at90 = settings.apply(Choice::Alert(Alert::At90));
-        let html = panel_view_with(&r, now(), &Utc, LoginItem::Hidden, false, &at90, Lang::Es).html;
+        let html = panel_view_with(
+            &r,
+            now(),
+            &Utc,
+            LoginItem::Hidden,
+            Refreshing::default(),
+            &at90,
+            Lang::Es,
+        )
+        .html;
         assert!(!html.contains("Pasaste"));
         let off = settings.apply(Choice::Alert(Alert::Off));
         assert!(
-            !panel_view_with(&r, now(), &Utc, LoginItem::Hidden, false, &off, Lang::Es)
-                .html
-                .contains("Pasaste")
+            !panel_view_with(
+                &r,
+                now(),
+                &Utc,
+                LoginItem::Hidden,
+                Refreshing::default(),
+                &off,
+                Lang::Es
+            )
+            .html
+            .contains("Pasaste")
         );
     }
 
@@ -1036,13 +1136,21 @@ mod tests {
             vec![],
         );
         let off = Settings::default().apply(Choice::Alert(Alert::Off));
-        let plain = panel_view_with(&r, now(), &Utc, LoginItem::Hidden, false, &off, Lang::Es);
+        let plain = panel_view_with(
+            &r,
+            now(),
+            &Utc,
+            LoginItem::Hidden,
+            Refreshing::default(),
+            &off,
+            Lang::Es,
+        );
         let alerted = panel_view_with(
             &r,
             now(),
             &Utc,
             LoginItem::Hidden,
-            false,
+            Refreshing::default(),
             &Settings::default(),
             Lang::Es,
         );
@@ -1054,7 +1162,7 @@ mod tests {
             now(),
             &Utc,
             LoginItem::Hidden,
-            false,
+            Refreshing::default(),
             &no_five,
             Lang::Es,
         );
@@ -1077,7 +1185,7 @@ mod tests {
             now(),
             &Utc,
             LoginItem::Hidden,
-            false,
+            Refreshing::default(),
             &no_claude,
             Lang::Es,
         )
@@ -1089,13 +1197,16 @@ mod tests {
     #[test]
     fn the_footer_has_a_refresh_button_that_shows_progress_and_the_page_has_a_csp() {
         let empty = report(vec![], vec![]);
-        let page = |refreshing| {
+        let page = |manual| {
             panel_view_with(
                 &empty,
                 now(),
                 &Utc,
                 LoginItem::Off,
-                refreshing,
+                Refreshing {
+                    manual,
+                    after_reset: false,
+                },
                 &Settings::default(),
                 Lang::Es,
             )
@@ -1132,7 +1243,7 @@ mod tests {
             now(),
             &Utc,
             LoginItem::Off,
-            false,
+            Refreshing::default(),
             &Settings::default(),
             Lang::Es,
         )
@@ -1195,7 +1306,16 @@ mod tests {
         let page_for = |theme| {
             let s = Settings::default().apply(Choice::Theme(theme));
             (
-                panel_view_with(&empty, now(), &Utc, LoginItem::Off, false, &s, Lang::Es).html,
+                panel_view_with(
+                    &empty,
+                    now(),
+                    &Utc,
+                    LoginItem::Off,
+                    Refreshing::default(),
+                    &s,
+                    Lang::Es,
+                )
+                .html,
                 settings_view(&s, LoginItem::Hidden, Lang::Es).html,
             )
         };
@@ -1226,7 +1346,7 @@ mod tests {
             now(),
             &Utc,
             LoginItem::Off,
-            false,
+            Refreshing::default(),
             &Settings::default(),
             Lang::Es,
         );

@@ -55,6 +55,22 @@ struct Pending {
 }
 
 impl ResetWatch {
+    /// Whether fresh data for `passed` is still being asked for: a try is left, or the last
+    /// one may still answer. `false` once the tries ran out, so the interface shows the data
+    /// as outdated instead of "refreshing" forever. A reset not asked for yet counts as asked:
+    /// `should_refresh` asks for it in the same round.
+    pub fn is_asking(&self, passed: Option<i64>, now: Instant) -> bool {
+        let Some(resets_at) = passed else {
+            return false;
+        };
+        match &self.pending {
+            Some(pending) if pending.resets_at == resets_at => {
+                pending.tries < MAX_TRIES || now.duration_since(pending.last) < RETRY_AFTER
+            }
+            _ => true,
+        }
+    }
+
     /// Whether to ask for a forced refresh now, given `passed_reset` of the current report.
     pub fn should_refresh(&mut self, passed: Option<i64>, now: Instant) -> bool {
         let Some(resets_at) = passed else {
@@ -205,6 +221,28 @@ mod tests {
         assert!(watch.should_refresh(Some(100), start + RETRY_AFTER * 2));
         // MAX_TRIES reached: the normal rounds take over.
         assert!(!watch.should_refresh(Some(100), start + RETRY_AFTER * 10));
+    }
+
+    #[test]
+    fn it_stops_asking_once_the_last_try_had_its_time() {
+        let start = Instant::now();
+        let mut watch = ResetWatch::default();
+        assert!(!watch.is_asking(None, start), "every window is current");
+        assert!(
+            watch.is_asking(Some(100), start),
+            "not asked yet: asked in this round"
+        );
+        for minute in 0..u32::from(MAX_TRIES) {
+            assert!(watch.should_refresh(Some(100), start + RETRY_AFTER * minute));
+            assert!(watch.is_asking(Some(100), start + RETRY_AFTER * minute));
+        }
+        // The last try may still answer for a while...
+        let last = start + RETRY_AFTER * (u32::from(MAX_TRIES) - 1);
+        assert!(watch.is_asking(Some(100), last + RETRY_AFTER - Duration::from_secs(1)));
+        // ...and then nothing more is being asked for this reset.
+        assert!(!watch.is_asking(Some(100), last + RETRY_AFTER));
+        // A later reset is asked for again.
+        assert!(watch.is_asking(Some(200), last + RETRY_AFTER));
     }
 
     #[test]

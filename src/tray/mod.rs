@@ -32,7 +32,7 @@ use crate::{
     i18n::{self, Lang},
     monitor::{self, Report},
     panel::{Panel, PanelAction},
-    panel_view::{panel_view_with, settings_view},
+    panel_view::{Refreshing, panel_view_with, settings_view},
     presentation,
     reader::{Reader, Supervisor},
     reset_watch::{self, ResetWatch},
@@ -292,14 +292,18 @@ pub fn run(folder: PathBuf, live: bool) {
                     panel.set_view(&if settings_open {
                         settings_view(&settings, login_item, lang)
                     } else {
+                        // "Refreshing" after a reset only while it is asked for; then outdated.
+                        let refreshing = Refreshing {
+                            manual: supervisor.is_refreshing(),
+                            // Without a reader nothing is asked for (see `should_refresh`).
+                            after_reset: !reader_lost
+                                && reset_watch.is_asking(
+                                    reset_watch::passed_reset(report, &settings, now),
+                                    Instant::now(),
+                                ),
+                        };
                         panel_view_with(
-                            report,
-                            now,
-                            &Local,
-                            login_item,
-                            supervisor.is_refreshing(),
-                            &settings,
-                            lang,
+                            report, now, &Local, login_item, refreshing, &settings, lang,
                         )
                     })
                 }

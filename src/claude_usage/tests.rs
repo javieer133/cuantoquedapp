@@ -343,6 +343,44 @@ mod process {
     }
 
     #[test]
+    fn after_the_extension_updates_the_new_binary_is_used() {
+        let home = temp_dir("extension-update");
+        let extension = |version: &str| {
+            home.join(".vscode/extensions")
+                .join(format!("anthropic.claude-code-{version}"))
+        };
+        let write = |version: &str, percent: u32| {
+            let path = extension(version).join("resources/native-binary/claude");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let script = format!(
+                "#!/bin/sh\necho 'Current session: {percent}% used · resets Nov 21 at 12:20am (X)'\n"
+            );
+            std::fs::write(&path, script).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let used = |events: &[LimitsEvent]| {
+            Some(events.first()?.rate_limits.primary.as_ref()?.used_percent)
+        };
+
+        write("2.1.0", 43);
+        let locations = Locations {
+            home: Some(home.clone()),
+            ..Locations::default()
+        };
+        let mut source =
+            ClaudeUsageSource::with_locator(Box::new(move || find_claude_binary(&locations)));
+        assert_eq!(used(&source.poll(now(), &santiago())), Some(43.0));
+
+        // VS Code installs the new version and removes the old folder.
+        write("2.2.0", 12);
+        std::fs::remove_dir_all(extension("2.1.0")).unwrap();
+        source.force_next();
+        assert_eq!(used(&source.poll(now(), &santiago())), Some(12.0));
+
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn without_a_binary_the_source_is_empty() {
         let mut source = ClaudeUsageSource::with_binary(None);
         assert!(source.poll(now(), &santiago()).is_empty());
