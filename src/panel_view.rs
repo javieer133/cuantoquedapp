@@ -190,22 +190,23 @@ fn window_html<T: TimeZone>(
     lang: Lang,
 ) -> (String, bool) {
     let locale = lang.code();
-    if has_reset(window, now) && !refreshing.any() {
-        // Nothing is being asked for (the tries ran out): say the data is outdated instead
-        // of "refreshing" forever. Still no old percentage.
-        let html = format!(
-            r#"<div class="win"><div class="row"><span class="label">{}</span><span class="pct">—</span></div><div class="track"></div><div class="reset">{}</div></div>"#,
-            escape(&window_name(window.window_minutes, lang)),
-            escape(&t!("reset.expired", locale = locale)),
-        );
-        return (html, false);
-    }
     if has_reset(window, now) {
         // The old percentage means nothing after a reset: an empty bar until fresh data comes.
+        // Once nothing is asked for (the tries ran out), the data is called outdated instead
+        // of "refreshing" forever.
+        let (class, mark, text) = if refreshing.any() {
+            (
+                " refreshing",
+                REFRESHING_MARK,
+                t!("reset.refreshing", locale = locale),
+            )
+        } else {
+            ("", "—", t!("reset.expired", locale = locale))
+        };
         let html = format!(
-            r#"<div class="win"><div class="row"><span class="label">{}</span><span class="pct refreshing">{REFRESHING_MARK}</span></div><div class="track"></div><div class="reset refreshing">{}</div></div>"#,
+            r#"<div class="win"><div class="row"><span class="label">{}</span><span class="pct{class}">{mark}</span></div><div class="track"></div><div class="reset{class}">{}</div></div>"#,
             escape(&window_name(window.window_minutes, lang)),
-            escape(&t!("reset.refreshing", locale = locale)),
+            escape(&text),
         );
         return (html, false);
     }

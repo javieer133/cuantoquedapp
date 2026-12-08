@@ -31,7 +31,8 @@ pub const TIMEOUT: Duration = Duration::from_secs(20);
 pub const MIN_INTERVAL: Duration = Duration::from_secs(300);
 
 /// Polls `/usage` at most once per `MIN_INTERVAL` and remembers the last good answer.
-/// The executable is looked up on every call: an update can move it while the app runs.
+/// The executable is looked up before each run of `claude` (not on polls that reuse the
+/// remembered answer): an update can move it while the app runs.
 pub struct ClaudeUsageSource {
     locate: Locator,
     last_try: Option<Instant>,
