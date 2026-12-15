@@ -1,6 +1,6 @@
 [package]
 name = "cuantoquedapp"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 description = "Menu bar (macOS) and tray (Windows) icon with your Codex and Claude Code usage limits"
 license = "MIT OR Apache-2.0"
