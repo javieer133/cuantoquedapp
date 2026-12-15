@@ -2,7 +2,7 @@
 //! inline, like `[>_] 54%  [✱] 45%`, using the system font of the menu bar. A number at or
 //! above the alert threshold is drawn in the system red.
 //!
-//! `tray-icon` only offers a plain title plus one image, so this reaches the native status
+//! The title goes through `tray-icon`; only the item's image is cleared on the native status
 //! item it exposes. Everything fails soft: `false` means "nothing was changed" and the caller
 //! keeps a plain text title.
 use objc2::{AnyThread, MainThreadMarker, rc::Retained, runtime::AnyObject};
@@ -50,7 +50,10 @@ pub fn set_inline_title(item: &TrayIcon, entries: &[Entry]) -> bool {
     };
     // The inline badges replace the item's image.
     button.setImage(None);
-    button.setAttributedTitle(&text);
+    // Through `tray-icon`, never on the button directly: it also resizes the view that
+    // receives the clicks. Set on the button, a title that grows (`… · old data`) left part
+    // of the item where clicks reached nobody, and the panel would not open.
+    item.set_attributed_title(Some(&text));
     true
 }
 
