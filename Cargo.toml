@@ -36,7 +36,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 # and the UI language comes from Win32_Globalization (see i18n.rs).
 # Same version tao/wry already use.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_System_JobObjects",
     "Win32_System_Threading",
 ] }
