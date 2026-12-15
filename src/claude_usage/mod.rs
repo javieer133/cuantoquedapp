@@ -11,7 +11,7 @@ use std::{
 
 use chrono::{DateTime, TimeZone, Utc};
 
-use crate::{debug_log::debug_log, reading::LimitsEvent};
+use crate::{binary_search::Locator, debug_log::debug_log, reading::LimitsEvent};
 
 mod locate;
 mod parse;
@@ -31,20 +31,29 @@ pub const TIMEOUT: Duration = Duration::from_secs(20);
 pub const MIN_INTERVAL: Duration = Duration::from_secs(300);
 
 /// Polls `/usage` at most once per `MIN_INTERVAL` and remembers the last good answer.
+/// The executable is looked up before each run of `claude` (not on polls that reuse the
+/// remembered answer): an update can move it while the app runs.
 pub struct ClaudeUsageSource {
-    binary: Option<PathBuf>,
+    locate: Locator,
     last_try: Option<Instant>,
     last: Option<LimitsEvent>,
 }
 
 impl ClaudeUsageSource {
     pub fn from_environment() -> Self {
-        Self::with_binary(find_claude_binary(&Locations::from_environment()))
+        let locations = Locations::from_environment();
+        Self::with_locator(Box::new(move || find_claude_binary(&locations)))
     }
 
+    /// Always the same executable. `None` means there is none.
     pub fn with_binary(binary: Option<PathBuf>) -> Self {
+        Self::with_locator(Box::new(move || binary.clone()))
+    }
+
+    /// `locate` is asked before each call to `claude`; `None` means it is not found.
+    pub fn with_locator(locate: Locator) -> Self {
         Self {
-            binary,
+            locate,
             last_try: None,
             last: None,
         }
@@ -62,7 +71,7 @@ impl ClaudeUsageSource {
         let due = self.last_try.is_none_or(|at| at.elapsed() >= MIN_INTERVAL);
         if due {
             self.last_try = Some(Instant::now());
-            match &self.binary {
+            match (self.locate)() {
                 None => debug_log("claude: no executable found (set CUANTOQUEDAPP_CLAUDE)"),
                 Some(binary) => {
                     let name = binary
@@ -70,7 +79,7 @@ impl ClaudeUsageSource {
                         .map(|name| name.to_string_lossy().into_owned())
                         .unwrap_or_default();
                     debug_log(&format!("claude: running {name} -p /usage"));
-                    match run_usage(binary, TIMEOUT) {
+                    match run_usage(&binary, TIMEOUT) {
                         None => debug_log("claude: failed, exited with an error or timed out"),
                         Some(text) => match parse_usage(&text, now, zone) {
                             Some(event) => {

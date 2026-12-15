@@ -9,6 +9,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Finds an executable when asked. The live sources keep this instead of a path: tools update
+/// themselves (Codex removes the folder of the old version), so a path found at startup can
+/// stop existing while the app runs.
+pub type Locator = Box<dyn Fn() -> Option<PathBuf> + Send>;
+
 /// An environment variable that is set and not empty.
 pub fn non_empty_var(name: &str) -> Option<OsString> {
     std::env::var_os(name).filter(|value| !value.is_empty())
