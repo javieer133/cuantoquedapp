@@ -297,11 +297,16 @@ fn names_and_bars_have_stable_length() {
 }
 
 #[test]
-fn out_of_range_percent_is_not_shown() {
+fn usage_over_100_percent_is_shown_as_is() {
     let rows = event("2026-11-20T12:00:00Z", "codex", 117, "2026-11-20T18:00:00Z");
     let selection = select_latest(read_from(rows.as_bytes()).events);
-    assert!(selection.limits.is_empty());
-    assert_eq!(selection.invalid, 1);
+    assert_eq!(selection.invalid, 0);
+    let report = Report {
+        selection,
+        notices: Vec::new(),
+    };
+    let output = format_report(&report, date("2026-11-20T12:00:00Z"), &Utc, Lang::En);
+    assert!(output.contains("117% used  ██████████"), "{output}");
 }
 
 fn claude_events(
