@@ -24,6 +24,10 @@ pub struct Selection {
     pub invalid: usize,
 }
 
+/// Highest usage kept. Over 100 % is real (an allowance can be overrun), but not by ten
+/// times: a value beyond this is a broken one.
+const MAX_USED_PERCENT: f64 = 1000.0;
+
 pub fn select_latest(events: impl IntoIterator<Item = LimitsEvent>) -> Selection {
     let mut output = Selection::default();
     for event in events {
@@ -47,7 +51,7 @@ impl Selection {
                 .flatten()
                 .any(|v| {
                     !v.used_percent.is_finite()
-                        || !(0.0..=100.0).contains(&v.used_percent)
+                        || !(0.0..=MAX_USED_PERCENT).contains(&v.used_percent)
                         || v.window_minutes == 0
                         || DateTime::from_timestamp(v.resets_at, 0).is_none()
                 })
@@ -119,5 +123,35 @@ mod tests {
             selection.limits["junk-0"].date.to_rfc3339(),
             "2026-11-20T13:00:00+00:00"
         );
+    }
+
+    // Codex and Claude both report usage over 100 % (an allowance can be overrun); dropping it
+    // also lost the other window of the same event.
+    #[test]
+    fn usage_over_100_percent_is_kept_with_the_other_window() {
+        let with_used = |used_percent: f64| {
+            let mut event = event("codex", "2026-11-20T12:00:00Z");
+            event.rate_limits.primary = Some(crate::codex::Window {
+                used_percent,
+                window_minutes: 300,
+                resets_at: 1795150000,
+            });
+            event.rate_limits.secondary = Some(crate::codex::Window {
+                used_percent: 20.0,
+                window_minutes: 10080,
+                resets_at: 1795150000,
+            });
+            event
+        };
+        let selection = select_latest([with_used(101.0)]);
+        assert_eq!(selection.invalid, 0);
+        let limits = &selection.limits["codex"].limits;
+        assert_eq!(limits.primary.as_ref().unwrap().used_percent, 101.0);
+        assert_eq!(limits.secondary.as_ref().unwrap().used_percent, 20.0);
+        assert_eq!(select_latest([with_used(1000.0)]).invalid, 0);
+        // Below zero, or far beyond any real overrun, is still a broken value.
+        for broken in [-1.0, 1000.5, 1e308] {
+            assert_eq!(select_latest([with_used(broken)]).invalid, 1, "{broken}");
+        }
     }
 }

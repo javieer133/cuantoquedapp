@@ -210,6 +210,7 @@ fn window_html<T: TimeZone>(
         );
         return (html, false);
     }
+    // Only the bar stops at 100 %; the number shown is the one reported.
     let percent = window.used_percent.clamp(0.0, 100.0);
     let alert = settings.alert.is_triggered(window, now);
     let reset = match reset_parts(window, now, zone, lang) {
@@ -234,7 +235,7 @@ fn window_html<T: TimeZone>(
         r#"<div class="win"><div class="row"><span class="label">{}</span><span class="pct{}">{:.0}%</span></div><div class="track"><div class="fill {}" style="width:{:.0}%"></div></div><div class="reset">{}</div>{}</div>"#,
         escape(&window_name(window.window_minutes, lang)),
         if alert { " alert" } else { "" },
-        percent,
+        window.used_percent,
         level(percent),
         percent,
         reset,
@@ -967,6 +968,8 @@ mod tests {
             Lang::Es,
         );
         assert!(view.html.contains("width:100%"));
+        // The number itself is not cut: 130 % used is what the tool reports.
+        assert!(view.html.contains(">130%<"));
     }
 
     #[test]

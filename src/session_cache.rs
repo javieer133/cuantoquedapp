@@ -219,7 +219,7 @@ mod tests {
             event("2026-11-20T11:00:00.000Z", "codex", 99.0), // tie: the first stays
             event("not-a-date", "codex", 30.0),               // invalid timestamp
             event("2026-11-20T12:00:00.000Z", "", 40.0),      // empty id: invalid
-            event("2026-11-20T12:00:00.000Z", "codex", 150.0), // out of range: invalid
+            event("2026-11-20T12:00:00.000Z", "codex", 1500.0), // out of range: invalid
             r#"{"timestamp":"2026-11-20T12:30:00.000Z","payload":{"rate_limits":{"limit_id":"codex","primary":"#.to_string(), // corrupt
             event("2026-11-20T13:00:00.000Z", "premium", 5.0),
             format!(
